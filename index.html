@@ -1,0 +1,899 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Демо складского учёта по партиям</title>
+<meta name="robots" content="noindex">
+<link href="https://fonts.googleapis.com/css2?family=Golos+Text:wght@400;500;600;700&family=IBM+Plex+Mono:wght@400;500;600&display=swap" rel="stylesheet">
+<style>
+/* План: рабочий инструмент кладовщика. Холодная серо-синяя бумага, петролевый акцент; номера партий и количества
+   набраны моноширинным шрифтом, как на ярлыке рулона. Одна колонка до 960px, на телефоне всё складывается в карточки. */
+:root{--bg:#edf1f3;--surface:#ffffff;--ink:#15222b;--muted:#566772;--line:#d3dbe0;--accent:#0e5a78;--on-accent:#ffffff;--ok:#1b7447;--ok-bg:#e0f3e8;--warn:#8f5200;--warn-bg:#ffefd2;--crit:#ad2218;--crit-bg:#fde3df;--sans:"Golos Text",system-ui,"Segoe UI",Roboto,Arial,sans-serif;--mono:"IBM Plex Mono",ui-monospace,Menlo,Consolas,monospace;color-scheme:light}
+@media (prefers-color-scheme:dark){:root:not([data-theme="light"]){--bg:#0f171c;--surface:#19232a;--ink:#e7eef2;--muted:#94a4af;--line:#2b3942;--accent:#56b3d4;--on-accent:#04222e;--ok:#63c796;--ok-bg:#143023;--warn:#f2b55a;--warn-bg:#3a2b0e;--crit:#ff8d82;--crit-bg:#40191a;color-scheme:dark}}
+:root[data-theme="dark"]{--bg:#0f171c;--surface:#19232a;--ink:#e7eef2;--muted:#94a4af;--line:#2b3942;--accent:#56b3d4;--on-accent:#04222e;--ok:#63c796;--ok-bg:#143023;--warn:#f2b55a;--warn-bg:#3a2b0e;--crit:#ff8d82;--crit-bg:#40191a;color-scheme:dark}
+*{box-sizing:border-box}
+html,body{margin:0}
+body{background:var(--bg);color:var(--ink);font:400 16px/1.45 var(--sans);-webkit-text-size-adjust:100%}
+h1,h2,h3{margin:0;text-wrap:balance}
+button,input,select,textarea{font:inherit;color:inherit}
+[hidden]{display:none!important}
+.wrap{max-width:960px;margin:0 auto;padding-left:16px;padding-right:16px}
+.num{font-family:var(--mono);font-variant-numeric:tabular-nums}
+:focus-visible{outline:3px solid var(--accent);outline-offset:2px}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+</style>
+</head>
+<body>
+
+<style>
+.top{background:var(--surface);border-bottom:1px solid var(--line)}
+.top-in{display:flex;flex-wrap:wrap;gap:12px 24px;align-items:flex-end;justify-content:space-between;padding-top:16px;padding-bottom:14px}
+.demo-tag{margin:0 0 2px;font-size:13px;color:var(--muted)}
+h1{font-size:26px;font-weight:700;line-height:1.15}
+.role{display:inline-flex;border:1px solid var(--line);border-radius:10px;padding:3px;background:var(--bg)}
+.role button{border:0;background:none;padding:8px 14px;border-radius:7px;font-weight:500;cursor:pointer;color:var(--muted)}
+.role button[aria-pressed="true"]{background:var(--accent);color:var(--on-accent)}
+.role-note{margin:0;flex-basis:100%;font-size:14px;color:var(--muted);max-width:65ch}
+</style>
+<header class="top">
+  <div class="wrap top-in">
+    <div>
+      <p class="demo-tag">Демо-прототип · данные вымышленные</p>
+      <h1>Склад материалов</h1>
+    </div>
+    <div class="role" role="group" aria-label="Роль в демо">
+      <button type="button" id="role-storekeeper" data-role="storekeeper" aria-pressed="true">Кладовщик</button>
+      <button type="button" id="role-manager" data-role="manager" aria-pressed="false">Руководитель</button>
+    </div>
+    <p class="role-note" id="role-note"></p>
+  </div>
+</header>
+
+<style>
+.alerts{margin-top:16px}
+.alert{border-radius:12px;padding:12px 14px;display:grid;gap:8px}
+.alert.warn{background:var(--warn-bg);color:var(--warn)}
+.alert.ok{background:var(--ok-bg);color:var(--ok)}
+.alert h2{font-size:16px;font-weight:600}
+.alert ul{list-style:none;margin:0;padding:0;display:flex;flex-wrap:wrap;gap:8px}
+.alert li button{background:var(--surface);color:var(--ink);border:1px solid var(--line);border-left:4px solid var(--warn);border-radius:8px;padding:6px 10px;text-align:left;cursor:pointer;font-size:14px}
+.alert li button.none{border-left-color:var(--crit)}
+</style>
+<section class="wrap alerts" id="alerts" aria-live="polite"></section>
+
+<style>
+.actions{display:grid;grid-template-columns:1fr 1fr;gap:10px;margin-top:16px}
+.btn{border:1px solid var(--line);background:var(--surface);border-radius:10px;padding:12px 16px;font-weight:600;cursor:pointer;min-height:48px}
+.btn.primary{background:var(--accent);border-color:var(--accent);color:var(--on-accent)}
+.btn.small{min-height:40px;padding:8px 12px;font-weight:500;font-size:15px}
+.btn:hover{filter:brightness(.96)}
+@media (min-width:600px){.actions{grid-template-columns:repeat(2,max-content)}}
+</style>
+<div class="wrap actions">
+  <button type="button" class="btn primary" id="btn-in">Принять материал</button>
+  <button type="button" class="btn" id="btn-out">Списать материал</button>
+</div>
+
+<style>
+.tabs{display:flex;gap:4px;margin-top:20px;border-bottom:1px solid var(--line)}
+.tabs a{padding:10px 14px;color:var(--muted);text-decoration:none;font-weight:600;border-bottom:3px solid transparent;margin-bottom:-1px}
+.tabs a[aria-current="page"]{color:var(--ink);border-bottom-color:var(--accent)}
+</style>
+<nav class="wrap tabs" aria-label="Разделы">
+  <a href="#ostatki" id="tab-ostatki" data-tab="ostatki">Остатки</a>
+  <a href="#partii" id="tab-partii" data-tab="partii">Партии</a>
+  <a href="#zhurnal" id="tab-zhurnal" data-tab="zhurnal">Журнал</a>
+</nav>
+
+<main class="wrap">
+
+<style>
+.view{padding:16px 0 8px}
+.view-note{margin:0 0 12px;color:var(--muted);font-size:14px;max-width:65ch}
+.mats,.batches,.log,.mini{list-style:none;margin:0;padding:0;display:grid;gap:10px}
+.mat{background:var(--surface);border:1px solid var(--line);border-left:5px solid var(--ok);border-radius:12px}
+.mat.is-low{border-left-color:var(--warn)}
+.mat.is-none{border-left-color:var(--crit)}
+.mat-head{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:4px 12px;align-items:center;width:100%;padding:12px 14px;background:none;border:0;border-radius:0 11px 11px 0;text-align:left;cursor:pointer}
+.mat-name{font-weight:600}
+.mat-total{font-size:20px;font-weight:600;text-align:right;white-space:nowrap}
+.mat-total small{font:500 14px var(--sans);color:var(--muted)}
+.mat-meta{color:var(--muted);font-size:14px}
+.pill{display:inline-block;justify-self:end;font-size:13px;font-weight:600;padding:2px 9px;border-radius:999px;white-space:nowrap}
+.pill.ok{background:var(--ok-bg);color:var(--ok)}
+.pill.warn{background:var(--warn-bg);color:var(--warn)}
+.pill.crit{background:var(--crit-bg);color:var(--crit)}
+.mat-body{border-top:1px solid var(--line);padding:12px 14px 14px;display:grid;gap:12px}
+.mini{gap:0}
+.mini li{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:2px 12px;padding:8px 0;border-bottom:1px dashed var(--line);font-size:15px}
+.mini li:last-child{border-bottom:0}
+.mini .code{font-weight:600}
+.mini .q{text-align:right;font-weight:600}
+.mini .sub{color:var(--muted);font-size:14px}
+.mini .sub.r{text-align:right}
+.mat-btns{display:flex;flex-wrap:wrap;gap:8px}
+.min-form{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:6px 8px;align-items:end;max-width:420px}
+.min-form label{grid-column:1/-1;font-size:14px;font-weight:500}
+.min-form input{min-height:40px;padding:8px 12px;border:1px solid var(--line);border-radius:10px;background:var(--bg);font-size:16px;width:100%}
+.hint{margin:0;font-size:13px;color:var(--muted)}
+.err{margin:0;padding:10px 12px;border-radius:10px;background:var(--crit-bg);color:var(--crit);font-size:14px;font-weight:500}
+.err:empty{display:none}
+.min-form .err{grid-column:1/-1}
+@media (min-width:720px){
+  .mat-head{grid-template-columns:minmax(0,1.5fr) minmax(0,1.1fr) 140px 120px}
+  .mat-name{grid-column:1;grid-row:1}.mat-meta{grid-column:2;grid-row:1}.mat-head .pill{grid-column:3;grid-row:1;justify-self:start}.mat-total{grid-column:4;grid-row:1}
+}
+</style>
+<section class="view" id="view-ostatki" aria-labelledby="tab-ostatki">
+  <p class="view-note">Сводный остаток по каждому материалу складывается из его партий. Предупреждение появляется, когда остаток опускается ниже порога. Нажмите на строку, чтобы увидеть партии.</p>
+  <ul class="mats" id="mat-list"></ul>
+</section>
+
+<style>
+.filters{display:flex;flex-wrap:wrap;gap:10px 16px;align-items:center;margin-bottom:12px}
+.filters select{min-height:44px;padding:8px 12px;border:1px solid var(--line);border-radius:10px;background:var(--surface);font-size:16px;max-width:100%}
+.filters label.chk{display:inline-flex;gap:8px;align-items:center;font-size:15px;cursor:pointer}
+.filters input[type="checkbox"]{width:20px;height:20px;accent-color:var(--accent)}
+.batches{grid-template-columns:repeat(auto-fill,minmax(min(280px,100%),1fr))}
+.batch{background:var(--surface);border:1px solid var(--line);border-radius:12px;padding:12px 14px;display:grid;gap:6px;align-content:start}
+.batch.is-empty{opacity:.72}
+.batch-top{display:flex;justify-content:space-between;align-items:center;gap:8px}
+.batch-code{font-weight:600;font-size:17px}
+.batch-mat{font-weight:500}
+.batch-qty b{font-size:19px;font-weight:600}
+.bar{height:8px;border-radius:4px;background:var(--bg);overflow:hidden}
+.bar i{display:block;height:100%;background:var(--accent);border-radius:4px}
+.batch-meta{color:var(--muted);font-size:14px}
+.batch .btn{justify-self:start;margin-top:4px}
+.empty{color:var(--muted);padding:12px 0}
+</style>
+<section class="view" id="view-partii" aria-labelledby="tab-partii" hidden>
+  <div class="filters">
+    <label for="f-mat" class="hint">Материал</label>
+    <select id="f-mat"></select>
+    <label class="chk" for="f-empty"><input type="checkbox" id="f-empty"> Показывать израсходованные</label>
+  </div>
+  <ul class="batches" id="batch-list"></ul>
+</section>
+
+<style>
+.op{background:var(--surface);border:1px solid var(--line);border-radius:12px;padding:10px 14px;display:grid;gap:4px}
+.op-top{display:flex;justify-content:space-between;align-items:center;gap:8px;font-size:14px;color:var(--muted)}
+.tag{font-size:13px;font-weight:600;padding:2px 9px;border-radius:6px;background:var(--bg);color:var(--ink)}
+.tag.in{background:var(--ok-bg);color:var(--ok)}
+.op-main{font-weight:500}
+.op-qty{font-weight:600;margin-right:8px;white-space:nowrap}
+.op-in .op-qty{color:var(--ok)}
+.op-meta,.op-note{font-size:14px;color:var(--muted)}
+</style>
+<section class="view" id="view-zhurnal" aria-labelledby="tab-zhurnal" hidden>
+  <p class="view-note">Каждая операция записывается один раз и потом не меняется. Остатки на других вкладках считаются из этого журнала, поэтому всегда видно, откуда взялась цифра.</p>
+  <ol class="log" id="log-list"></ol>
+</section>
+
+</main>
+
+<style>
+.foot{margin-top:24px;padding-top:16px;padding-bottom:56px;border-top:1px solid var(--line);color:var(--muted);font-size:14px;display:grid;gap:10px;justify-items:start}
+.foot h2{font-size:15px;color:var(--ink)}
+.foot ul{margin:0;padding-left:18px;max-width:65ch;display:grid;gap:4px}
+</style>
+<footer class="wrap foot">
+  <h2>Что показывает это демо</h2>
+  <ul>
+    <li>Первый блок системы: приём и списание по партиям, сводные остатки, пороги и журнал операций.</li>
+    <li>Списание привязывается к заказу и не даёт уйти в минус по партии.</li>
+    <li>Здесь данные лежат в вашем браузере. В рабочей версии они хранятся в базе на сервере компании, вход по логину и паролю.</li>
+  </ul>
+  <button type="button" class="btn small" id="btn-reset">Вернуть исходные данные</button>
+</footer>
+
+<style>
+dialog{border:0;padding:0;background:var(--surface);color:var(--ink);width:100%;max-width:520px;max-height:92%;margin:auto auto 0;border-radius:16px 16px 0 0;overflow:auto}
+dialog::backdrop{background:rgba(8,16,21,.6)}
+@media (min-width:600px){dialog{margin:auto;border-radius:16px}}
+.dlg{padding:18px 16px 16px;display:grid;gap:12px}
+.dlg h2{font-size:20px}
+.field{display:grid;gap:4px;min-width:0}
+.field label{font-size:14px;font-weight:500}
+.field input,.field select,.field textarea{width:100%;min-height:46px;padding:10px 12px;border:1px solid var(--line);border-radius:10px;background:var(--bg);font-size:16px}
+.row2{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+.codebox{display:flex;flex-wrap:wrap;justify-content:space-between;align-items:baseline;gap:4px 12px;padding:10px 12px;border:1px dashed var(--line);border-radius:10px;font-size:14px;color:var(--muted)}
+.codebox output{font-size:17px;font-weight:600;color:var(--ink)}
+.qty-row{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:8px;align-items:end}
+.dlg-actions{display:grid;grid-template-columns:1fr 2fr;gap:10px;margin-top:4px}
+#toast{position:fixed;left:16px;right:16px;bottom:16px;margin:0 auto;max-width:480px;background:var(--ink);color:var(--bg);padding:12px 14px;border-radius:10px;font-weight:500;text-align:center;opacity:0;pointer-events:none;transition:opacity .2s;z-index:10}
+#toast.show{opacity:1}
+</style>
+
+<dialog id="dlg-in" aria-labelledby="dlg-in-title">
+  <form class="dlg" id="form-in" novalidate>
+    <h2 id="dlg-in-title">Принять материал</h2>
+    <div class="field">
+      <label for="in-mat">Материал</label>
+      <select id="in-mat"></select>
+    </div>
+    <div class="row2" id="in-new" hidden>
+      <div class="field">
+        <label for="in-new-name">Название</label>
+        <input id="in-new-name" type="text" maxlength="80" autocomplete="off">
+      </div>
+      <div class="field">
+        <label for="in-new-unit">Единица</label>
+        <select id="in-new-unit"><option value="м">м</option><option value="шт">шт</option><option value="кг">кг</option></select>
+      </div>
+    </div>
+    <div class="row2">
+      <div class="field">
+        <label for="in-qty" id="in-qty-label">Количество</label>
+        <input id="in-qty" type="text" inputmode="decimal" autocomplete="off" placeholder="например, 120,5">
+      </div>
+      <div class="field" id="in-rolls-field">
+        <label for="in-rolls">Рулонов или упаковок</label>
+        <input id="in-rolls" type="text" inputmode="numeric" autocomplete="off">
+      </div>
+    </div>
+    <div class="row2">
+      <div class="field">
+        <label for="in-date">Дата прихода</label>
+        <input id="in-date" type="date">
+      </div>
+      <div class="field">
+        <label for="in-supplier">Поставщик</label>
+        <input id="in-supplier" type="text" maxlength="80" autocomplete="off">
+      </div>
+    </div>
+    <div class="field">
+      <label for="in-note">Комментарий</label>
+      <input id="in-note" type="text" maxlength="160" autocomplete="off">
+    </div>
+    <div class="codebox"><span>Номер партии присвоится автоматически</span><output id="in-code" class="num" for="in-date"></output></div>
+    <p class="err" id="in-err" role="alert"></p>
+    <div class="dlg-actions">
+      <button type="button" class="btn" data-act="cancel">Отмена</button>
+      <button type="submit" class="btn primary">Принять на склад</button>
+    </div>
+  </form>
+</dialog>
+
+<dialog id="dlg-out" aria-labelledby="dlg-out-title">
+  <form class="dlg" id="form-out" novalidate>
+    <h2 id="dlg-out-title">Списать материал</h2>
+    <div class="field">
+      <label for="out-mat">Материал</label>
+      <select id="out-mat"></select>
+    </div>
+    <div class="field">
+      <label for="out-batch">Партия</label>
+      <select id="out-batch" class="num"></select>
+      <p class="hint" id="out-avail"></p>
+    </div>
+    <div class="qty-row">
+      <div class="field">
+        <label for="out-qty" id="out-qty-label">Количество</label>
+        <input id="out-qty" type="text" inputmode="decimal" autocomplete="off">
+      </div>
+      <button type="button" class="btn small" id="out-all">Весь остаток</button>
+    </div>
+    <div class="field" id="out-rolls-field">
+      <label for="out-rolls">Сколько рулонов закончилось</label>
+      <input id="out-rolls" type="text" inputmode="numeric" autocomplete="off">
+      <p class="hint">Поставьте 0, если начатый рулон ещё не израсходован.</p>
+    </div>
+    <div class="field">
+      <label for="out-project">Заказ</label>
+      <select id="out-project"></select>
+    </div>
+    <div class="field">
+      <label for="out-note">Комментарий</label>
+      <input id="out-note" type="text" maxlength="160" autocomplete="off">
+    </div>
+    <p class="err" id="out-err" role="alert"></p>
+    <div class="dlg-actions">
+      <button type="button" class="btn" data-act="cancel">Отмена</button>
+      <button type="submit" class="btn primary">Списать</button>
+    </div>
+  </form>
+</dialog>
+
+<div id="toast" role="status" aria-live="polite"></div>
+
+<script>
+/*CORE-START*/
+// Чистая логика без обращения к странице. Количества хранятся целыми числами в сотых долях единицы,
+// чтобы 0,1 + 0,2 не давало 0,30000000000000004.
+const Core = (() => {
+  const Q = 100;
+  const isPiece = unit => unit === 'шт';
+
+  function parseQty(s) {
+    const t = String(s ?? '').replace(/[\s\u00a0]/g, '').replace(',', '.');
+    if (!/^\d+(\.\d{1,2})?$/.test(t)) return null;
+    return Math.round(parseFloat(t) * Q);
+  }
+
+  function fmtQty(q) {
+    const neg = q < 0;
+    q = Math.abs(q);
+    const int = Math.floor(q / Q), frac = q % Q;
+    let s = String(int).replace(/\B(?=(\d{3})+(?!\d))/g, '\u00a0');
+    if (frac) s += ',' + String(frac).padStart(2, '0').replace(/0$/, '');
+    return (neg ? '\u2212' : '') + s;
+  }
+
+  function fail(msg) { const e = new Error(msg); e.user = true; throw e; }
+
+  // Остаток партии считается из журнала: приход минус все списания.
+  function batchLeft(st, batchId) {
+    let qty = 0, rolls = 0;
+    for (const o of st.ops) {
+      if (o.batchId !== batchId) continue;
+      if (o.type === 'in') { qty += o.qty; rolls += o.rolls; }
+      else if (o.type === 'out') { qty -= o.qty; rolls -= o.rolls; }
+    }
+    return { qty, rolls };
+  }
+
+  function totals(st, materialId) {
+    const m = st.materials.find(x => x.id === materialId);
+    let qty = 0, rolls = 0, batches = 0;
+    for (const b of st.batches) {
+      if (b.materialId !== materialId) continue;
+      const l = batchLeft(st, b.id);
+      qty += l.qty; rolls += l.rolls;
+      if (l.qty > 0) batches++;
+    }
+    const status = qty <= 0 ? 'none' : qty < m.min ? 'low' : 'ok';
+    return { qty, rolls, batches, status };
+  }
+
+  function lowList(st) {
+    return st.materials.map(m => ({ m, t: totals(st, m.id) })).filter(x => x.t.status !== 'ok');
+  }
+
+  // Номер партии: П-ГГММ-NN, где NN — порядковый номер прихода в этом месяце.
+  function nextCode(st, date) {
+    const p = 'П-' + date.slice(2, 4) + date.slice(5, 7) + '-';
+    const n = st.batches.filter(b => b.code.startsWith(p)).length + 1;
+    return p + String(n).padStart(2, '0');
+  }
+
+  const QTY_HELP = 'Введите количество больше нуля. Дробную часть пишите через запятую, не больше двух знаков.';
+
+  function receive(st, a) {
+    let m, isNew = false;
+    if (a.newMaterial) {
+      const name = String(a.newMaterial.name || '').trim().replace(/\s+/g, ' ');
+      if (name.length < 2) fail('Введите название материала.');
+      const norm = v => String(v).trim().replace(/\s+/g, ' ').toLowerCase(); // неразрывный пробел тоже считается пробелом
+      if (st.materials.some(x => norm(x.name) === norm(name)))
+        fail('Такой материал уже есть в списке. Выберите его в поле «Материал».');
+      if (!['м', 'шт', 'кг'].includes(a.newMaterial.unit)) fail('Выберите единицу измерения.');
+      m = { id: null, name, unit: a.newMaterial.unit, min: 0 };
+      isNew = true;
+    } else {
+      m = st.materials.find(x => x.id === a.materialId);
+      if (!m) fail('Выберите материал.');
+    }
+    const qty = a.qty;
+    if (qty == null || !(qty > 0)) fail(QTY_HELP);
+    let rolls;
+    if (isPiece(m.unit)) {
+      if (qty % Q) fail('Штучный материал принимается целым числом.');
+      rolls = qty / Q;
+    } else {
+      rolls = a.rolls;
+      if (!Number.isInteger(rolls) || rolls < 1) fail('Укажите, сколько рулонов или упаковок пришло: целое число от 1.');
+    }
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(a.date || '')) fail('Укажите дату прихода.');
+    if (a.today && a.date > a.today) fail('Дата прихода не может быть в будущем.');
+
+    if (isNew) { m.id = 'm' + (++st.seq.m); st.materials.push(m); }
+    const b = { id: 'b' + (++st.seq.b), code: nextCode(st, a.date), materialId: m.id, date: a.date,
+                supplier: String(a.supplier || '').trim(), qty0: qty, rolls0: rolls };
+    st.batches.push(b);
+    st.ops.push({ id: 'o' + (++st.seq.o), ts: a.ts, type: 'in', materialId: m.id, batchId: b.id, qty, rolls,
+                  who: a.who, note: String(a.note || '').trim() });
+    return { batch: b, material: m };
+  }
+
+  function writeOff(st, a) {
+    const b = st.batches.find(x => x.id === a.batchId);
+    if (!b) fail('Выберите партию.');
+    const m = st.materials.find(x => x.id === b.materialId);
+    const left = batchLeft(st, b.id);
+    const qty = a.qty;
+    if (qty == null || !(qty > 0)) fail(QTY_HELP);
+    if (qty > left.qty)
+      fail(`В партии ${b.code} осталось ${fmtQty(left.qty)} ${m.unit}. Уменьшите количество или выберите другую партию.`);
+    let rolls;
+    if (isPiece(m.unit)) {
+      if (qty % Q) fail('Штучный материал списывается целым числом.');
+      rolls = qty / Q;
+    } else if (qty === left.qty) {
+      rolls = left.rolls; // партия израсходована целиком, значит закончились все её рулоны
+    } else {
+      rolls = a.rolls ?? 0;
+      if (!Number.isInteger(rolls) || rolls < 0) fail('Сколько рулонов закончилось: целое число, 0 или больше.');
+      if (rolls >= left.rolls)
+        fail(left.rolls <= 1
+          ? 'В партии остаётся материал, значит последний рулон ещё на складе. Поставьте 0.'
+          : `В партии остаётся материал, значит хотя бы один рулон ещё на складе. Закончиться могло не больше ${left.rolls - 1}.`);
+    }
+    if (a.projectId && !st.projects.some(p => p.id === a.projectId)) fail('Выберите заказ из списка.');
+    st.ops.push({ id: 'o' + (++st.seq.o), ts: a.ts, type: 'out', materialId: m.id, batchId: b.id, qty, rolls,
+                  projectId: a.projectId || null, who: a.who, note: String(a.note || '').trim() });
+    return { batch: b, material: m, left: batchLeft(st, b.id) };
+  }
+
+  function setMin(st, a) {
+    if (a.who !== 'manager') fail('Порог меняет руководитель.');
+    const m = st.materials.find(x => x.id === a.materialId);
+    if (!m) fail('Материал не найден.');
+    if (a.min == null || a.min < 0) fail('Введите порог: число от нуля, дробная часть через запятую.');
+    if (a.min === m.min) return { material: m, changed: false };
+    st.ops.push({ id: 'o' + (++st.seq.o), ts: a.ts, type: 'min', materialId: m.id, from: m.min, to: a.min, who: a.who });
+    m.min = a.min;
+    return { material: m, changed: true };
+  }
+
+  // Вымышленные данные для демо. Собираются теми же функциями, что работают в интерфейсе.
+  function seed() {
+    const q = x => Math.round(x * Q);
+    const st = {
+      v: 1, role: 'storekeeper',
+      materials: [
+        { id: 'm1', name: 'Ткань ПВХ 650\u00a0г/м², серая', unit: 'м', min: q(150) },
+        { id: 'm2', name: 'Ткань ПВХ 900\u00a0г/м², белая', unit: 'м', min: q(100) },
+        { id: 'm3', name: 'Плёнка ПВХ прозрачная 0,7\u00a0мм', unit: 'м', min: q(60) },
+        { id: 'm4', name: 'Сетка баннерная 270\u00a0г/м²', unit: 'м', min: q(80) },
+        { id: 'm5', name: 'Лента окантовочная 40\u00a0мм, чёрная', unit: 'м', min: q(250) },
+        { id: 'm6', name: 'Нить полиэстеровая 20/3, бобины', unit: 'шт', min: q(10) }
+      ],
+      projects: [
+        { id: 'p1', no: '214', name: 'Тент на террасу кафе' },
+        { id: 'p2', no: '215', name: 'Шторы ПВХ для склада' },
+        { id: 'p3', no: '217', name: 'Навес для автостоянки' },
+        { id: 'p4', no: '219', name: 'Чехлы на оборудование' }
+      ],
+      batches: [], ops: [], seq: { m: 6, b: 0, o: 0 },
+      ui: { tab: 'ostatki', open: {}, fMat: '', fEmpty: false }
+    };
+    const IN = (ts, materialId, qty, rolls, supplier) =>
+      receive(st, { materialId, qty: q(qty), rolls, date: ts.slice(0, 10), supplier, who: 'storekeeper', ts }).batch.id;
+    const OUT = (ts, batchId, qty, rolls, projectId) =>
+      writeOff(st, { batchId, qty: q(qty), rolls, projectId, who: 'storekeeper', ts });
+
+    const b1 = IN('2026-11-03T09:10', 'm1', 250, 5, 'Поставщик А');
+    const b2 = IN('2026-11-10T10:30', 'm2', 200, 4, 'Поставщик А');
+    OUT('2026-11-12T14:05', b1, 96, 2, 'p1');
+    const b3 = IN('2026-11-17T09:40', 'm3', 90, 3, 'Поставщик Б');
+    OUT('2026-11-19T11:15', b2, 73.5, 1, 'p1');
+    const b4 = IN('2026-11-20T16:00', 'm5', 1000, 10, 'Поставщик В');
+    OUT('2026-11-24T13:20', b3, 52, 1, 'p2');
+    OUT('2026-11-26T10:10', b4, 420, 4, 'p1');
+    const b5 = IN('2026-12-02T09:00', 'm3', 120, 4, 'Поставщик Б');
+    OUT('2026-12-03T15:30', b3, 38, 2, 'p2');
+    OUT('2026-12-04T12:00', b1, 118, 2, 'p3');
+    IN('2026-12-08T09:20', 'm1', 300, 6, 'Поставщик А');
+    OUT('2026-12-09T14:45', b2, 44.5, 1, 'p3');
+    IN('2026-12-10T10:00', 'm4', 150, 3, 'Поставщик Б');
+    OUT('2026-12-11T11:30', b4, 340, 3, 'p3');
+    const b8 = IN('2026-12-15T09:15', 'm6', 24, 0, 'Поставщик В');
+    OUT('2026-12-16T13:00', b5, 22.5, 0, 'p4');
+    OUT('2026-12-18T10:40', b8, 7, 0, 'p4');
+    setMin(st, { materialId: 'm5', min: q(300), who: 'manager', ts: '2026-12-21T16:20' });
+    return st;
+  }
+
+  return { Q, isPiece, parseQty, fmtQty, batchLeft, totals, lowList, nextCode, receive, writeOff, setMin, seed };
+})();
+/*CORE-END*/
+</script>
+
+<script>
+// Интерфейс: рисует состояние и передаёт действия в Core.
+let state;
+const LS_KEY = 'sklad-demo-v1';
+const TABS = ['ostatki', 'partii', 'zhurnal'];
+const ROLE = { storekeeper: 'Кладовщик', manager: 'Руководитель' };
+const ROLE_NOTE = {
+  storekeeper: 'Кладовщик принимает и списывает материал. Пороги он видит, но не меняет.',
+  manager: 'Руководитель делает то же самое и задаёт пороги «мало на складе».'
+};
+
+const $ = id => document.getElementById(id);
+const esc = s => String(s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+const pad = n => String(n).padStart(2, '0');
+const fmtDate = d => d.slice(8, 10) + '.' + d.slice(5, 7) + '.' + d.slice(0, 4);
+const fmtTs = t => fmtDate(t) + ', ' + t.slice(11, 16);
+function nowTs() {
+  const d = new Date();
+  return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}T${pad(d.getHours())}:${pad(d.getMinutes())}`;
+}
+const today = () => nowTs().slice(0, 10);
+function plural(n, f) {
+  const a = Math.abs(n) % 100, b = a % 10;
+  return a > 10 && a < 20 ? f[2] : b === 1 ? f[0] : b >= 2 && b <= 4 ? f[1] : f[2];
+}
+const qtyU = (q, unit) => Core.fmtQty(q) + '\u00a0' + unit;
+const mat = id => state.materials.find(m => m.id === id);
+const batchNo = b => Number(b.id.slice(1));
+
+function save() {
+  try {
+    const { draft, ...rest } = state;
+    localStorage.setItem(LS_KEY, JSON.stringify(rest));
+  } catch (e) { /* хранилище недоступно: демо работает до перезагрузки страницы */ }
+}
+function load() {
+  try {
+    const s = JSON.parse(localStorage.getItem(LS_KEY));
+    if (s && s.v === 1 && Array.isArray(s.ops) && Array.isArray(s.batches)) return s;
+  } catch (e) { /* нет сохранённого состояния */ }
+  return null;
+}
+
+let toastTimer;
+function toast(msg) {
+  const el = $('toast');
+  el.textContent = msg;
+  el.classList.add('show');
+  clearTimeout(toastTimer);
+  toastTimer = setTimeout(() => el.classList.remove('show'), 4000);
+}
+
+// ---------- Отрисовка ----------
+function renderRole() {
+  for (const r of Object.keys(ROLE)) $('role-' + r).setAttribute('aria-pressed', String(state.role === r));
+  $('role-note').textContent = ROLE_NOTE[state.role] + ' В рабочей версии роль определяется при входе по логину.';
+}
+
+function renderAlerts() {
+  const low = Core.lowList(state);
+  if (!low.length) {
+    $('alerts').innerHTML = '<div class="alert ok"><h2>Все материалы выше порога</h2></div>';
+    return;
+  }
+  const items = low.map(({ m, t }) => {
+    const text = t.status === 'none'
+      ? `${esc(m.name)}: нет в наличии`
+      : `${esc(m.name)}: ${qtyU(t.qty, m.unit)} при пороге ${qtyU(m.min, m.unit)}`;
+    return `<li><button type="button" class="${t.status}" data-act="goto" data-id="${m.id}">${text}</button></li>`;
+  }).join('');
+  $('alerts').innerHTML = `<div class="alert warn"><h2>Мало на складе: ${low.length} ${plural(low.length, ['материал', 'материала', 'материалов'])}</h2><ul>${items}</ul></div>`;
+}
+
+function renderTabs() {
+  for (const t of TABS) {
+    const on = state.ui.tab === t;
+    if (on) $('tab-' + t).setAttribute('aria-current', 'page'); else $('tab-' + t).removeAttribute('aria-current');
+    $('view-' + t).hidden = !on;
+  }
+}
+
+function stockBatches(materialId) {
+  return state.batches.filter(b => b.materialId === materialId)
+    .map(b => ({ b, l: Core.batchLeft(state, b.id) }))
+    .filter(x => x.l.qty > 0)
+    .sort((x, y) => x.b.date.localeCompare(y.b.date) || batchNo(x.b) - batchNo(y.b));
+}
+
+function matBody(m, t) {
+  const piece = Core.isPiece(m.unit);
+  const list = stockBatches(m.id);
+  const rows = list.length
+    ? `<ul class="mini">${list.map(({ b, l }) => `<li>
+        <span class="num code">${b.code}</span><span class="num q">${qtyU(l.qty, m.unit)}</span>
+        <span class="sub">приход ${fmtDate(b.date)}${b.supplier ? ' · ' + esc(b.supplier) : ''}</span><span class="sub r">${piece ? '' : l.rolls + '\u00a0рул.'}</span>
+      </li>`).join('')}</ul>`
+    : '<p class="hint">Партий с остатком нет.</p>';
+  const btns = `<div class="mat-btns">
+      <button type="button" class="btn small" data-act="in-for" data-id="${m.id}">Принять</button>
+      ${t.qty > 0 ? `<button type="button" class="btn small" data-act="out-for" data-id="${m.id}">Списать</button>` : ''}
+    </div>`;
+  const draft = state.ui.minDraft?.[m.id];
+  const minBlock = state.role === 'manager'
+    ? `<form class="min-form" data-id="${m.id}" novalidate>
+        <label for="min-${m.id}">Порог «мало на складе», ${m.unit}</label>
+        <input id="min-${m.id}" type="text" inputmode="decimal" autocomplete="off" value="${esc(draft ?? Core.fmtQty(m.min))}">
+        <button type="submit" class="btn small">Сохранить порог</button>
+        <p class="err" id="min-err-${m.id}" role="alert"></p>
+      </form>`
+    : `<p class="hint">Порог «мало на складе»: ${qtyU(m.min, m.unit)}. Его меняет руководитель.</p>`;
+  return rows + btns + minBlock;
+}
+
+function renderMats() {
+  $('mat-list').innerHTML = state.materials.map(m => {
+    const t = Core.totals(state, m.id);
+    const open = !!state.ui.open[m.id];
+    const cls = t.status === 'low' ? ' is-low' : t.status === 'none' ? ' is-none' : '';
+    const pill = t.status === 'ok' ? '<span class="pill ok">В норме</span>'
+      : t.status === 'low' ? '<span class="pill warn">Мало на складе</span>'
+      : '<span class="pill crit">Нет в наличии</span>';
+    const meta = [
+      `${t.batches} ${plural(t.batches, ['партия', 'партии', 'партий'])}`,
+      Core.isPiece(m.unit) ? null : `${t.rolls}\u00a0рул.`,
+      `порог ${qtyU(m.min, m.unit)}`
+    ].filter(Boolean).join(' · ');
+    return `<li class="mat${cls}" id="mat-${m.id}">
+      <button type="button" class="mat-head" id="mat-head-${m.id}" data-act="toggle" data-id="${m.id}" aria-expanded="${open}" aria-controls="mat-body-${m.id}">
+        <span class="mat-name">${esc(m.name)}</span>
+        <span class="mat-total num">${Core.fmtQty(t.qty)} <small>${m.unit}</small></span>
+        <span class="mat-meta">${meta}</span>
+        ${pill}
+      </button>
+      <div class="mat-body" id="mat-body-${m.id}"${open ? '' : ' hidden'}>${open ? matBody(m, t) : ''}</div>
+    </li>`;
+  }).join('');
+}
+
+function renderBatches() {
+  const sel = $('f-mat');
+  sel.innerHTML = '<option value="">Все материалы</option>' + state.materials.map(m => `<option value="${m.id}">${esc(m.name)}</option>`).join('');
+  if (!state.materials.some(m => m.id === state.ui.fMat)) state.ui.fMat = '';
+  sel.value = state.ui.fMat;
+  $('f-empty').checked = !!state.ui.fEmpty;
+
+  const list = state.batches
+    .filter(b => !state.ui.fMat || b.materialId === state.ui.fMat)
+    .map(b => ({ b, l: Core.batchLeft(state, b.id), m: mat(b.materialId) }))
+    .filter(x => state.ui.fEmpty || x.l.qty > 0)
+    .sort((x, y) => y.b.date.localeCompare(x.b.date) || batchNo(y.b) - batchNo(x.b));
+
+  $('batch-list').innerHTML = list.length ? list.map(({ b, l, m }) => {
+    const pct = b.qty0 ? Math.round(l.qty / b.qty0 * 100) : 0;
+    const piece = Core.isPiece(m.unit);
+    const meta = [piece ? null : `Рулонов: ${l.rolls} из ${b.rolls0}`, `Приход ${fmtDate(b.date)}`, b.supplier ? esc(b.supplier) : null].filter(Boolean).join(' · ');
+    return `<li class="batch${l.qty > 0 ? '' : ' is-empty'}">
+      <div class="batch-top"><span class="batch-code num">${b.code}</span>${l.qty > 0 ? '' : '<span class="tag">Израсходована</span>'}</div>
+      <div class="batch-mat">${esc(m.name)}</div>
+      <div class="batch-qty"><b class="num">${Core.fmtQty(l.qty)}</b> из <span class="num">${qtyU(b.qty0, m.unit)}</span></div>
+      <div class="bar" role="img" aria-label="Осталось ${pct}% партии"><i style="width:${pct}%"></i></div>
+      <div class="batch-meta">${meta}</div>
+      ${l.qty > 0 ? `<button type="button" class="btn small" data-act="out-batch" data-id="${b.id}">Списать из партии</button>` : ''}
+    </li>`;
+  }).join('') : '<li class="empty">Партий по этому отбору нет.</li>';
+}
+
+function opHtml(o) {
+  const m = mat(o.materialId);
+  const who = ROLE[o.who] || '';
+  const time = `<time datetime="${o.ts}">${fmtTs(o.ts)}</time>`;
+  if (o.type === 'min') {
+    return `<li class="op op-min"><div class="op-top"><span class="tag">Порог</span>${time}</div>
+      <div class="op-main">${esc(m.name)}</div>
+      <div class="op-meta">Порог «мало на складе»: <span class="num">${qtyU(o.from, m.unit)}</span> → <span class="num">${qtyU(o.to, m.unit)}</span> · ${who}</div></li>`;
+  }
+  const b = state.batches.find(x => x.id === o.batchId);
+  const p = o.projectId && state.projects.find(x => x.id === o.projectId);
+  const isIn = o.type === 'in';
+  const parts = [`Партия <span class="num">${b.code}</span>`];
+  if (!Core.isPiece(m.unit)) parts.push(isIn ? `рулонов: ${o.rolls}` : `рулонов закончилось: ${o.rolls}`);
+  if (isIn && b.supplier) parts.push(esc(b.supplier));
+  if (!isIn) parts.push(p ? `Заказ №\u00a0${esc(p.no)} · ${esc(p.name)}` : 'Без заказа');
+  parts.push(who);
+  return `<li class="op op-${o.type}"><div class="op-top"><span class="tag ${o.type}">${isIn ? 'Приход' : 'Списание'}</span>${time}</div>
+    <div class="op-main"><span class="op-qty num">${isIn ? '+' : '\u2212'}${qtyU(o.qty, m.unit)}</span>${esc(m.name)}</div>
+    <div class="op-meta">${parts.join(' · ')}</div>${o.note ? `<div class="op-note">${esc(o.note)}</div>` : ''}</li>`;
+}
+
+function renderLog() {
+  $('log-list').innerHTML = state.ops.slice().reverse().map(opHtml).join('');
+}
+
+function render() {
+  renderRole(); renderAlerts(); renderTabs(); renderMats(); renderBatches(); renderLog();
+  save();
+}
+
+// ---------- Формы ----------
+function fillSelect(el, items, value) {
+  el.innerHTML = items.map(([v, t]) => `<option value="${esc(v)}">${esc(t)}</option>`).join('');
+  if (value != null && items.some(i => i[0] === value)) el.value = value;
+}
+
+function syncIn() {
+  const isNew = $('in-mat').value === '__new';
+  $('in-new').hidden = !isNew;
+  const unit = isNew ? $('in-new-unit').value : mat($('in-mat').value).unit;
+  $('in-qty-label').textContent = 'Количество, ' + unit;
+  $('in-rolls-field').hidden = Core.isPiece(unit);
+  const d = $('in-date').value;
+  $('in-code').textContent = /^\d{4}-\d{2}-\d{2}$/.test(d) ? Core.nextCode(state, d) : '—';
+}
+
+function openIn(materialId) {
+  const items = [...state.materials.map(m => [m.id, m.name]), ['__new', 'Новый материал…']];
+  fillSelect($('in-mat'), items, materialId || items[0][0]);
+  for (const id of ['in-qty', 'in-rolls', 'in-supplier', 'in-note', 'in-new-name']) $(id).value = '';
+  $('in-new-unit').value = 'м';
+  $('in-date').value = today();
+  $('in-date').max = today();
+  $('in-err').textContent = '';
+  syncIn();
+  if (!$('dlg-in').open) $('dlg-in').showModal();
+}
+
+function syncOut() {
+  const m = mat($('out-mat').value);
+  const list = stockBatches(m.id);
+  const cur = list.find(x => x.b.id === $('out-batch').value);
+  const piece = Core.isPiece(m.unit);
+  $('out-qty-label').textContent = 'Количество, ' + m.unit;
+  $('out-rolls-field').hidden = piece;
+  if (!cur) { $('out-avail').textContent = ''; return; }
+  $('out-avail').textContent = `Доступно: ${qtyU(cur.l.qty, m.unit)}` + (piece ? '' : `, рулонов: ${cur.l.rolls}`) +
+    `. Приход ${fmtDate(cur.b.date)}.` + (list.length > 1 && list[0].b.id === cur.b.id ? ' Это самая старая партия с остатком.' : '');
+}
+
+function syncOutBatches(batchId) {
+  const m = mat($('out-mat').value);
+  const list = stockBatches(m.id);
+  fillSelect($('out-batch'), list.map(({ b, l }) => [b.id, `${b.code} · остаток ${qtyU(l.qty, m.unit)}`]),
+    list.some(x => x.b.id === batchId) ? batchId : list[0]?.b.id);
+  syncOut();
+}
+
+function openOut(materialId, batchId) {
+  const ms = state.materials.filter(m => Core.totals(state, m.id).qty > 0);
+  if (!ms.length) { toast('На складе нет материала для списания'); return; }
+  if (batchId) materialId = state.batches.find(b => b.id === batchId)?.materialId;
+  fillSelect($('out-mat'), ms.map(m => [m.id, m.name]), ms.some(m => m.id === materialId) ? materialId : ms[0].id);
+  fillSelect($('out-project'), [['', 'Без заказа'], ...state.projects.map(p => [p.id, `№ ${p.no} · ${p.name}`])], '');
+  $('out-qty').value = '';
+  $('out-rolls').value = '0';
+  $('out-note').value = '';
+  $('out-err').textContent = '';
+  syncOutBatches(batchId);
+  if (!$('dlg-out').open) $('dlg-out').showModal();
+}
+
+const intOrNaN = s => /^\d+$/.test(s.trim()) ? Number(s.trim()) : NaN;
+
+$('form-in').addEventListener('submit', e => {
+  e.preventDefault();
+  const isNew = $('in-mat').value === '__new';
+  try {
+    const r = Core.receive(state, {
+      materialId: isNew ? null : $('in-mat').value,
+      newMaterial: isNew ? { name: $('in-new-name').value, unit: $('in-new-unit').value } : null,
+      qty: Core.parseQty($('in-qty').value), rolls: intOrNaN($('in-rolls').value),
+      date: $('in-date').value, supplier: $('in-supplier').value, note: $('in-note').value,
+      who: state.role, ts: nowTs(), today: today()
+    });
+    $('dlg-in').close();
+    state.ui.open[r.material.id] = true;
+    render();
+    toast(`Принято: ${qtyU(r.batch.qty0, r.material.unit)}, партия ${r.batch.code}`);
+  } catch (err) {
+    if (!err.user) throw err;
+    $('in-err').textContent = err.message;
+  }
+});
+
+$('form-out').addEventListener('submit', e => {
+  e.preventDefault();
+  try {
+    const r = Core.writeOff(state, {
+      batchId: $('out-batch').value, qty: Core.parseQty($('out-qty').value), rolls: intOrNaN($('out-rolls').value),
+      projectId: $('out-project').value || null, note: $('out-note').value, who: state.role, ts: nowTs()
+    });
+    $('dlg-out').close();
+    state.ui.open[r.material.id] = true;
+    render();
+    const o = state.ops[state.ops.length - 1];
+    toast(`Списано: ${qtyU(o.qty, r.material.unit)} из партии ${r.batch.code}. Осталось ${qtyU(r.left.qty, r.material.unit)}`);
+  } catch (err) {
+    if (!err.user) throw err;
+    $('out-err').textContent = err.message;
+  }
+});
+
+$('in-mat').addEventListener('change', syncIn);
+$('in-new-unit').addEventListener('change', syncIn);
+$('in-date').addEventListener('change', syncIn);
+$('out-mat').addEventListener('change', () => syncOutBatches());
+$('out-batch').addEventListener('change', syncOut);
+$('out-all').addEventListener('click', () => {
+  const l = Core.batchLeft(state, $('out-batch').value);
+  $('out-qty').value = Core.fmtQty(l.qty).replace(/\u00a0/g, '');
+  $('out-rolls').value = String(l.rolls);
+  $('out-qty').dispatchEvent(new Event('input', { bubbles: true }));
+});
+
+for (const id of ['dlg-in', 'dlg-out']) {
+  $(id).addEventListener('input', () => {
+    state.draft = { kind: id, v: Object.fromEntries([...$(id).querySelectorAll('input,select')].map(el => [el.id, el.value])) };
+  });
+  $(id).addEventListener('change', () => {
+    state.draft = { kind: id, v: Object.fromEntries([...$(id).querySelectorAll('input,select')].map(el => [el.id, el.value])) };
+  });
+  $(id).addEventListener('close', () => { delete state.draft; });
+}
+function applyDraft(d) {
+  if (d.kind === 'dlg-in') { openIn(d.v['in-mat']); for (const [id, val] of Object.entries(d.v)) if ($(id)) $(id).value = val; syncIn(); }
+  else if (d.kind === 'dlg-out') { openOut(d.v['out-mat'], d.v['out-batch']); for (const [id, val] of Object.entries(d.v)) if ($(id) && id !== 'out-mat' && id !== 'out-batch') $(id).value = val; syncOut(); }
+  state.draft = d;
+}
+
+// ---------- Действия ----------
+document.addEventListener('click', e => {
+  const roleBtn = e.target.closest('[data-role]');
+  if (roleBtn) { state.role = roleBtn.dataset.role; render(); return; }
+  const tab = e.target.closest('[data-tab]');
+  if (tab) { state.ui.tab = tab.dataset.tab; renderTabs(); save(); return; }
+  const t = e.target.closest('[data-act]');
+  if (!t) return;
+  const { act, id } = t.dataset;
+  if (act === 'toggle') { state.ui.open[id] = !state.ui.open[id]; renderMats(); save(); $('mat-head-' + id)?.focus(); }
+  else if (act === 'in-for') openIn(id);
+  else if (act === 'out-for') openOut(id);
+  else if (act === 'out-batch') openOut(null, id);
+  else if (act === 'cancel') t.closest('dialog').close();
+  else if (act === 'goto') {
+    state.ui.tab = 'ostatki';
+    state.ui.open[id] = true;
+    if (location.hash !== '#ostatki') location.hash = 'ostatki';
+    render();
+    $('mat-' + id)?.scrollIntoView({ block: 'center' });
+  }
+});
+
+document.addEventListener('submit', e => {
+  const f = e.target.closest('.min-form');
+  if (!f) return;
+  e.preventDefault();
+  const id = f.dataset.id;
+  try {
+    const r = Core.setMin(state, { materialId: id, min: Core.parseQty($('min-' + id).value), who: state.role, ts: nowTs() });
+    if (state.ui.minDraft) delete state.ui.minDraft[id];
+    render();
+    toast(r.changed ? `Порог изменён: ${qtyU(r.material.min, r.material.unit)}` : 'Порог не изменился');
+  } catch (err) {
+    if (!err.user) throw err;
+    $('min-err-' + id).textContent = err.message;
+  }
+});
+
+document.addEventListener('input', e => {
+  const f = e.target.closest('.min-form');
+  if (f) (state.ui.minDraft ??= {})[f.dataset.id] = e.target.value;
+});
+
+$('btn-in').addEventListener('click', () => openIn());
+$('btn-out').addEventListener('click', () => openOut());
+$('f-mat').addEventListener('change', e => { state.ui.fMat = e.target.value; renderBatches(); save(); });
+$('f-empty').addEventListener('change', e => { state.ui.fEmpty = e.target.checked; renderBatches(); save(); });
+$('btn-reset').addEventListener('click', () => {
+  const tab = state.ui.tab;
+  state = Core.seed();
+  state.ui.tab = tab;
+  render();
+  toast('Данные возвращены к исходным');
+});
+
+addEventListener('hashchange', () => {
+  const h = location.hash.slice(1);
+  if (TABS.includes(h) && h !== state.ui.tab) { state.ui.tab = h; renderTabs(); save(); }
+});
+
+function start(data) {
+  state = (data && data.v === 1 && Array.isArray(data.ops) && Array.isArray(data.batches)) ? data : (load() || Core.seed());
+  state.ui ??= { tab: 'ostatki', open: {}, fMat: '', fEmpty: false };
+  state.ui.open ??= {};
+  const h = location.hash.slice(1);
+  if (TABS.includes(h)) state.ui.tab = h;
+  if (!TABS.includes(state.ui.tab)) state.ui.tab = 'ostatki';
+  const draft = state.draft;
+  delete state.draft;
+  render();
+  if (draft) { try { applyDraft(draft); } catch (e) { /* черновик формы не восстановился: это не мешает работе */ } }
+}
+
+start({});
+</script>
+</body>
+</html>
